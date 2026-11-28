@@ -44,11 +44,8 @@ type Detail struct {
 	Favs      int64  `json:"favs"`
 	Praises   int64  `json:"praises"`
 	Words     int64  `json:"words"`
-	// ShortComments/LongComments come from the "全部N条评论/书评" links.
-	ShortComments int64 `json:"short_comments,omitempty"`
-	LongComments  int64 `json:"long_comments,omitempty"`
-	Status        string `json:"status"`
-	UpdatedAt     string `json:"updated_at"`
+	Status    string `json:"status"`
+	UpdatedAt string `json:"updated_at"`
 
 	// Author section (book_Author): snapshot data for the author page
 	// (docs/author-profile-on-demand §2.1). Absent on some pages — all
@@ -71,8 +68,6 @@ var (
 	reCatalogA    = regexp.MustCompile(`<a\s`)
 	reInteract    = regexp.MustCompile(`book_interact`)
 	reSmall       = regexp.MustCompile(`<small>\s*(-?[\d,]+)\s*</small>`)
-	reShortC      = regexp.MustCompile(`全部([\d,]+)条评论`)
-	reLongC       = regexp.MustCompile(`全部([\d,]+)条书评`)
 	reWords       = regexp.MustCompile(`book_info3">[^<]*?([\d,]+)字`)
 	reStatus      = regexp.MustCompile(`(已完结|连载中)`)
 	reUpdated     = regexp.MustCompile(`\b(\d{2})-(\d{2})-(\d{2}) (\d{2}):(\d{2})\b`)
@@ -141,19 +136,6 @@ func ParseDetail(html string) (DetailState, *Detail) {
 	}
 
 	d := Detail{Favs: favs, Praises: praises}
-
-	// Comment counts: the "全部N条评论/书评" links carry the exact value
-	// (Web API keeps full precision — no 万 abbreviation here).
-	if m := reShortC.FindStringSubmatch(html); m != nil {
-		if n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64); err == nil {
-			d.ShortComments = n
-		}
-	}
-	if m := reLongC.FindStringSubmatch(html); m != nil {
-		if n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64); err == nil {
-			d.LongComments = n
-		}
-	}
 
 	if m := reTitle.FindStringSubmatch(html); m != nil {
 		d.Title = cleanText(m[1])

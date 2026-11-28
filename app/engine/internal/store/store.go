@@ -1376,21 +1376,21 @@ func (s *Store) WatchGroupDelete(ctx context.Context, id int64) error {
 
 // WatchItem is a watchlist row joined with seed metadata.
 type WatchItem struct {
-	NID       int64   `json:"nid"`
-	Title     string  `json:"title"`
-	Author    string  `json:"author"`
-	Genre     *string `json:"genre"`
-	CoverURL  *string `json:"cover_url"`
-	AddedAt   int64   `json:"added_at"`
-	Role      string  `json:"role"`
-	Note      *string `json:"note"`
-	Status    *string `json:"status"`
-	Words     *int64  `json:"words"`
-	Favs      *int64  `json:"favs"`
-	Praises   *int64  `json:"praises"`
-	EstYear   *int64  `json:"est_year"`
-	Form      *string `json:"form"`
-	ListID    int64   `json:"list_id"`
+	NID      int64   `json:"nid"`
+	Title    string  `json:"title"`
+	Author   string  `json:"author"`
+	Genre    *string `json:"genre"`
+	CoverURL *string `json:"cover_url"`
+	AddedAt  int64   `json:"added_at"`
+	Role     string  `json:"role"`
+	Note     *string `json:"note"`
+	Status   *string `json:"status"`
+	Words    *int64  `json:"words"`
+	Favs     *int64  `json:"favs"`
+	Praises  *int64  `json:"praises"`
+	EstYear  *int64  `json:"est_year"`
+	Form     *string `json:"form"`
+	ListID   int64   `json:"list_id"`
 	// Active = tracking on (poll_enabled). Since v6 the watchlist is the
 	// single user-interest list: active entries are tracked, inactive
 	// ones are save-only (the former bookshelf).
@@ -2603,17 +2603,27 @@ type SearchItem struct {
 	InSeed bool `json:"in_seed"`
 	// Classic-row display fields (2026-11-28: the search page renders the
 	// shared BookRowTile); out-of-library rows carry NULLs.
-	Status     string   `json:"status,omitempty"`
-	PriceType  *string  `json:"price_type,omitempty"`
-	Words      *int64   `json:"words,omitempty"`
-	Clicks     *int64   `json:"clicks,omitempty"`
-	Praises    *int64   `json:"praises,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	PriceType *string  `json:"price_type,omitempty"`
+	Words     *int64   `json:"words,omitempty"`
+	Clicks    *int64   `json:"clicks,omitempty"`
+	Praises   *int64   `json:"praises,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
 }
 
 // InsertObservation appends an alive-state observation (docs/05 §5.1: the
 // only source of metric truth; (nid, observed_at) dedupes same-second
 // fetches). Only seed.db stays untouched; this writes user.db.
+// SetObservationComments back-fills the comment counters of one
+// observation row: op=getcomment is a separate request from the detail
+// fetch, so the row is written first and the counts patched in.
+func (s *Store) SetObservationComments(ctx context.Context, nid, observedAt int64, shortC, longC *int64) error {
+	_, err := s.DB.ExecContext(ctx, `
+UPDATE observations SET short_comments = ?, long_comments = ?
+WHERE nid = ? AND observed_at = ?`, shortC, longC, nid, observedAt)
+	return err
+}
+
 func (s *Store) InsertObservation(ctx context.Context, nid, observedAt int64,
 	clicks, favs, praises, words *int64, status, updatedAt *string) error {
 	return s.InsertObservationFull(ctx, nid, observedAt, clicks, favs,

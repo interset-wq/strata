@@ -97,12 +97,14 @@ func (s *Server) pollOne(ctx context.Context, nid int64) {
 	// Pre-fetch baseline for the change diff (notification layer).
 	prevFavs, prevWords, prevStatus, _ := s.store.LastObservation(ctx, nid)
 
-	// Dual-source poll (user 2026-11-28: multiple requests are fine — the
-	// App API is the only source of exact click counts, while comments and
-	// praises are Web-page-only). Each source gets its own timeout budget;
-	// whichever succeeds contributes its fields, and one merged observation
-	// row is written. The app_api_enabled setting governs manual refreshes
-	// only; follow polls always try the App API first.
+	// Tri-source poll (user 2026-11-28: multiple requests are fine):
+	// App API carries the exact click counts, the Web page carries the
+	// praise count, and the dedicated getcomment endpoint carries the
+	// comment totals — the mobile page's comment block is a "载入中"
+	// placeholder, so the DOM is not a source (sfacg-endpoints.md §6).
+	// Each source gets its own timeout budget; whichever succeeds
+	// contributes its fields, and one merged observation row is written.
+	// The app_api_enabled setting governs manual refreshes only.
 	var app *crawl.AppNovel
 	appCtx, appCancel := context.WithTimeout(ctx, 20*time.Second)
 	if a, aerr := crawl.FetchAppNovel(appCtx, s.client, s.limiter, nid, false); aerr == nil {
@@ -114,32 +116,43 @@ func (s *Server) pollOne(ctx context.Context, nid int64) {
 	defer webCancel()
 	state, d, observedAt, err := crawl.FetchDetail(webCtx, s.client, s.limiter, nid, false)
 
+	var writtenAt int64
 	if app != nil {
-		var (
-			p, sc, lc *int64
-			wa        = observedAt
-		)
+		var p *int64
+		wa := observedAt
 		if d != nil {
-			p, sc, lc = &d.Praises, &d.ShortComments, &d.LongComments
+			p = &d.Praises
 			wa = time.Now().Unix()
 		}
-		if err := s.writeApp(ctx, nid, app, wa, p, sc, lc); err == nil {
+		if err := s.writeApp(ctx, nid, app, wa, p, nil, nil); err == nil {
+			writtenAt = wa
 			s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, wa)
-			_ = s.store.WatchPollDone(ctx, nid, wa)
-			return
 		}
 	}
-	if err != nil {
-		// Stamp even on failure so a persistently bad book does not retry
-		// every tick; the next poll happens after its full interval.
-		_ = s.store.WatchPollDone(ctx, nid, time.Now().Unix())
-		return
+	if writtenAt == 0 {
+		if err != nil {
+			// Stamp even on failure so a persistently bad book does not
+			// retry every tick; the next poll happens after its full
+			// interval.
+			_ = s.store.WatchPollDone(ctx, nid, time.Now().Unix())
+			return
+		}
+		if state == crawl.DetailAlive && d != nil {
+			_ = s.writeHTML(ctx, nid, d, observedAt)
+			writtenAt = observedAt
+			s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, observedAt)
+		}
 	}
-	if state == crawl.DetailAlive && d != nil {
-		_ = s.writeHTML(ctx, nid, d, observedAt)
-		s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, observedAt)
+
+	if writtenAt != 0 {
+		cCtx, cCancel := context.WithTimeout(ctx, 15*time.Second)
+		if cc, cerr := crawl.FetchCommentCounts(cCtx, s.client, s.limiter, nid, false); cerr == nil {
+			sc, lc := cc.Short, cc.Long
+			_ = s.store.SetObservationComments(ctx, nid, writtenAt, &sc, &lc)
+		}
+		cCancel()
 	}
-	_ = s.store.WatchPollDone(ctx, nid, observedAt)
+	_ = s.store.WatchPollDone(ctx, nid, time.Now().Unix())
 }
 
 // diffEvents records a watch_events row per metric that changed between

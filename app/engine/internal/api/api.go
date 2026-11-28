@@ -115,8 +115,9 @@ func NewServer(s *store.Store) *Server {
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
 			DialContext: crawl.NewHostsDialer(map[string][]string{
-				"m.sfacg.com":   {"106.54.231.107"},
-				"api.sfacg.com": {"42.192.193.43"},
+				"m.sfacg.com":    {"106.54.231.107"},
+				"api.sfacg.com":  {"42.192.193.43"},
+				"book.sfacg.com": {"106.54.231.107"},
 			}, 10*time.Second).DialContext,
 		},
 	}
@@ -2018,6 +2019,7 @@ func (s *Server) bookRefresh(c *gin.Context) {
 		if app, aerr := crawl.FetchAppNovel(ctx, s.client, s.limiter, nid, true); aerr == nil {
 			observedAt := time.Now().Unix()
 			if err := s.writeApp(ctx, nid, app, observedAt, nil, nil, nil); err == nil {
+				s.backfillComments(ctx, nid, observedAt)
 				s.finishDetailRefresh(nid, now.Unix(), "app")
 				c.JSON(http.StatusOK, gin.H{
 					"state":    "alive",
@@ -2048,10 +2050,22 @@ func (s *Server) bookRefresh(c *gin.Context) {
 			fail(c, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
+		s.backfillComments(ctx, nid, observedAt)
 		resp["written"] = true
 	}
 	s.finishDetailRefresh(nid, now.Unix(), state.String())
 	c.JSON(http.StatusOK, resp)
+}
+
+// backfillComments patches the just-written observation row with the
+// comment totals from op=getcomment (the only source — the mobile page's
+// comment block never renders real counts, sfacg-endpoints.md §6). A
+// failure leaves the counters NULL; it never fails the refresh.
+func (s *Server) backfillComments(ctx context.Context, nid, observedAt int64) {
+	if cc, err := crawl.FetchCommentCounts(ctx, s.client, s.limiter, nid, true); err == nil {
+		sc, lc := cc.Short, cc.Long
+		_ = s.store.SetObservationComments(ctx, nid, observedAt, &sc, &lc)
+	}
 }
 
 // reserveDetailRefresh atomically checks the per-nid cooldown and, when
@@ -2119,7 +2133,7 @@ func (s *Server) writeHTML(ctx context.Context, nid int64, d *crawl.Detail, obse
 		wordsPtr = &words
 	}
 	if err := s.store.InsertObservationFull(ctx, nid, observedAt,
-		nil, &favs, &praises, wordsPtr, &d.ShortComments, &d.LongComments,
+		nil, &favs, &praises, wordsPtr, nil, nil,
 		metaStr(d.Status), metaStr(d.UpdatedAt)); err != nil {
 		return err
 	}
