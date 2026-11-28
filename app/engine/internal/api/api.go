@@ -115,7 +115,8 @@ func NewServer(s *store.Store) *Server {
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
 			DialContext: crawl.NewHostsDialer(map[string][]string{
-				"m.sfacg.com": {"106.54.231.107"},
+				"m.sfacg.com":   {"106.54.231.107"},
+				"api.sfacg.com": {"42.192.193.43"},
 			}, 10*time.Second).DialContext,
 		},
 	}

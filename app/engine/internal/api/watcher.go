@@ -94,36 +94,40 @@ func (s *Server) pollDue(ctx context.Context) {
 // fresh observation against the previous one and record watch_events for
 // every changed metric (follow-tab notifications, user.db v12).
 func (s *Server) pollOne(ctx context.Context, nid int64) {
-	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
 	// Pre-fetch baseline for the change diff (notification layer).
-	prevFavs, prevWords, prevStatus, _ := s.store.LastObservation(pctx, nid)
+	prevFavs, prevWords, prevStatus, _ := s.store.LastObservation(ctx, nid)
 
-	// App API enhancement first (same contract as bookRefresh); any failure
-	// silently degrades to the mobile HTML baseline.
-	if s.appAPI {
-		if app, aerr := crawl.FetchAppNovel(pctx, s.client, s.limiter, nid, false); aerr == nil {
-			observedAt := time.Now().Unix()
-			_ = s.writeApp(pctx, nid, app, observedAt)
-			s.diffEvents(pctx, nid, prevFavs, prevWords, prevStatus, observedAt)
-			_ = s.store.WatchPollDone(pctx, nid, observedAt)
+	// App API first, unconditionally (user 2026-11-28: follow polls must
+	// prefer the App API — it is the only source of exact click counts;
+	// the app_api_enabled setting governs manual refreshes only). Each
+	// source gets its OWN timeout budget: a slow App API failure must not
+	// starve the Web fallback of time.
+	appCtx, appCancel := context.WithTimeout(ctx, 20*time.Second)
+	if app, aerr := crawl.FetchAppNovel(appCtx, s.client, s.limiter, nid, false); aerr == nil {
+		observedAt := time.Now().Unix()
+		if err := s.writeApp(ctx, nid, app, observedAt); err == nil {
+			s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, observedAt)
+			_ = s.store.WatchPollDone(ctx, nid, observedAt)
+			appCancel()
 			return
 		}
 	}
+	appCancel()
 
-	state, d, observedAt, err := crawl.FetchDetail(pctx, s.client, s.limiter, nid, false)
+	webCtx, webCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer webCancel()
+	state, d, observedAt, err := crawl.FetchDetail(webCtx, s.client, s.limiter, nid, false)
 	if err != nil {
 		// Stamp even on failure so a persistently bad book does not retry
 		// every tick; the next poll happens after its full interval.
-		_ = s.store.WatchPollDone(pctx, nid, time.Now().Unix())
+		_ = s.store.WatchPollDone(ctx, nid, time.Now().Unix())
 		return
 	}
 	if state == crawl.DetailAlive && d != nil {
-		_ = s.writeHTML(pctx, nid, d, observedAt)
-		s.diffEvents(pctx, nid, prevFavs, prevWords, prevStatus, observedAt)
+		_ = s.writeHTML(ctx, nid, d, observedAt)
+		s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, observedAt)
 	}
-	_ = s.store.WatchPollDone(pctx, nid, observedAt)
+	_ = s.store.WatchPollDone(ctx, nid, observedAt)
 }
 
 // diffEvents records a watch_events row per metric that changed between
