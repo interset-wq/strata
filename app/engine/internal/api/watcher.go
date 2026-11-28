@@ -97,26 +97,38 @@ func (s *Server) pollOne(ctx context.Context, nid int64) {
 	// Pre-fetch baseline for the change diff (notification layer).
 	prevFavs, prevWords, prevStatus, _ := s.store.LastObservation(ctx, nid)
 
-	// App API first, unconditionally (user 2026-11-28: follow polls must
-	// prefer the App API — it is the only source of exact click counts;
-	// the app_api_enabled setting governs manual refreshes only). Each
-	// source gets its OWN timeout budget: a slow App API failure must not
-	// starve the Web fallback of time.
+	// Dual-source poll (user 2026-11-28: multiple requests are fine — the
+	// App API is the only source of exact click counts, while comments and
+	// praises are Web-page-only). Each source gets its own timeout budget;
+	// whichever succeeds contributes its fields, and one merged observation
+	// row is written. The app_api_enabled setting governs manual refreshes
+	// only; follow polls always try the App API first.
+	var app *crawl.AppNovel
 	appCtx, appCancel := context.WithTimeout(ctx, 20*time.Second)
-	if app, aerr := crawl.FetchAppNovel(appCtx, s.client, s.limiter, nid, false); aerr == nil {
-		observedAt := time.Now().Unix()
-		if err := s.writeApp(ctx, nid, app, observedAt); err == nil {
-			s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, observedAt)
-			_ = s.store.WatchPollDone(ctx, nid, observedAt)
-			appCancel()
-			return
-		}
+	if a, aerr := crawl.FetchAppNovel(appCtx, s.client, s.limiter, nid, false); aerr == nil {
+		app = a
 	}
 	appCancel()
 
 	webCtx, webCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer webCancel()
 	state, d, observedAt, err := crawl.FetchDetail(webCtx, s.client, s.limiter, nid, false)
+
+	if app != nil {
+		var (
+			p, sc, lc *int64
+			wa        = observedAt
+		)
+		if d != nil {
+			p, sc, lc = &d.Praises, &d.ShortComments, &d.LongComments
+			wa = time.Now().Unix()
+		}
+		if err := s.writeApp(ctx, nid, app, wa, p, sc, lc); err == nil {
+			s.diffEvents(ctx, nid, prevFavs, prevWords, prevStatus, wa)
+			_ = s.store.WatchPollDone(ctx, nid, wa)
+			return
+		}
+	}
 	if err != nil {
 		// Stamp even on failure so a persistently bad book does not retry
 		// every tick; the next poll happens after its full interval.

@@ -2017,7 +2017,7 @@ func (s *Server) bookRefresh(c *gin.Context) {
 	if appAPIOn, sErr := s.appAPIEnabled(ctx); sErr == nil && appAPIOn {
 		if app, aerr := crawl.FetchAppNovel(ctx, s.client, s.limiter, nid, true); aerr == nil {
 			observedAt := time.Now().Unix()
-			if err := s.writeApp(ctx, nid, app, observedAt); err == nil {
+			if err := s.writeApp(ctx, nid, app, observedAt, nil, nil, nil); err == nil {
 				s.finishDetailRefresh(nid, now.Unix(), "app")
 				c.JSON(http.StatusOK, gin.H{
 					"state":    "alive",
@@ -2155,14 +2155,20 @@ func (s *Server) writeHTML(ctx context.Context, nid int64, d *crawl.Detail, obse
 // writeApp persists every field returned by GET /novels/{id}. The App API
 // has no praises/summary, so those stay nil and the previous local values
 // are preserved.
-func (s *Server) writeApp(ctx context.Context, nid int64, app *crawl.AppNovel, observedAt int64) error {
+// writeApp persists every field returned by GET /novels/{id}. The App API
+// has no praises or comment counters; the watcher passes the Web page's
+// values (webPraises/shortC/longC) to merge both sources into one
+// observation — manual refreshes pass nil.
+func (s *Server) writeApp(ctx context.Context, nid int64, app *crawl.AppNovel, observedAt int64,
+	webPraises, shortC, longC *int64) error {
 	clicks, favs, words := app.ViewTimes, app.MarkCount, app.CharCount
 	status := "已完结"
 	if !app.IsFinish {
 		status = "连载中"
 	}
-	if err := s.store.InsertObservation(ctx, nid, observedAt,
-		&clicks, &favs, nil, &words, &status, metaStr(app.LastUpdateTime)); err != nil {
+	if err := s.store.InsertObservationFull(ctx, nid, observedAt,
+		&clicks, &favs, webPraises, &words, shortC, longC,
+		&status, metaStr(app.LastUpdateTime)); err != nil {
 		return err
 	}
 	m := &store.BookMeta{
