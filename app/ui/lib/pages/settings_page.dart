@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -129,31 +130,35 @@ class SettingsPage extends ConsumerWidget {
                       '前台操作优先，失败不重试'),
                 ]),
           ]),
-          _label(context, '开发者'),
-          _card(context, [
-            _fold(context,
-                icon: Icons.developer_mode_outlined,
-                title: '测试工具',
-                // 里面是整行控件，行自带 14 缩进，不再叠加 childrenPadding
-                childrenPadding: const EdgeInsets.only(bottom: 6),
-                children: [
-                  _switchRow(context, ref,
-                      title: '工作台测试书',
-                      subtitleOf: (tb) => tb.present
-                          ? '已注入「${tb.title}」：${tb.rows ?? 0} 条模拟观测，关注 tab 可见'
-                          : '注入一本带 60 天模拟观测数据的虚构书，用于开发作者工作台',
-                      watch: testBookProvider,
-                      read: (tb) => tb.present,
-                      write: (h, v) async {
-                        if (v) {
-                          await h.api.injectTestBook();
-                        } else {
-                          await h.api.removeTestBook();
-                        }
-                      }),
-                  _seedDateRow(context, ref),
-                ]),
-          ]),
+          // 开发者区：仅 debug 构建可见（release 不显示，用户裁定 2026-11-29）。
+          if (kDebugMode) ...[
+            _label(context, '开发者'),
+            _card(context, [
+              _testScheduleRow(context, ref),
+              _fold(context,
+                  icon: Icons.developer_mode_outlined,
+                  title: '测试工具',
+                  // 里面是整行控件，行自带 14 缩进，不再叠加 childrenPadding
+                  childrenPadding: const EdgeInsets.only(bottom: 6),
+                  children: [
+                    _switchRow(context, ref,
+                        title: '工作台测试书',
+                        subtitleOf: (tb) => tb.present
+                            ? '已注入「${tb.title}」：${tb.rows ?? 0} 条模拟观测，关注 tab 可见'
+                            : '注入一本带 60 天模拟观测数据的虚构书，用于开发作者工作台',
+                        watch: testBookProvider,
+                        read: (tb) => tb.present,
+                        write: (h, v) async {
+                          if (v) {
+                            await h.api.injectTestBook();
+                          } else {
+                            await h.api.removeTestBook();
+                          }
+                        }),
+                    _seedDateRow(context, ref),
+                  ]),
+            ]),
+          ],
           _label(context, '关于'),
           _card(context, [
             _navRow(context,
@@ -360,17 +365,26 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
-  /// 定时抓取节奏（watch_schedule）：全局覆盖条目级间隔。每分钟档仅供
-  /// 测试（每个 tick 都会发起真实请求，风控与耗电风险自负）。
+  /// 定时抓取节奏（watch_schedule）：全局覆盖条目级间隔。主列表只留
+  /// 常规档；30s/1min 测试档在开发者区（仅 debug 构建可见，见
+  /// _testScheduleRow），「按条目间隔」档已按用户裁定移除（2026-11-29）。
   static const _scheduleOptions = <String, String>{
-    '': '按条目间隔（默认）',
-    '30s': '每 30 秒（测试用）',
-    '1min': '每分钟（测试用）',
     'hourly': '每小时',
     '6h': '每 6 小时',
     '12h': '每 12 小时',
     'daily': '每天整点（0 点后一次）',
   };
+
+  /// 测试节奏档（开发者区，仅 debug 构建可见）：每 tick 都发起真实请求，
+  /// 风控与耗电风险自负。
+  static const _testScheduleOptions = <String, String>{
+    '30s': '每 30 秒（测试用）',
+    '1min': '每分钟（测试用）',
+  };
+
+  /// 节奏值的展示文案（'' = 从未设置，保持条目级间隔）。
+  static String _scheduleLabel(String v) =>
+      _scheduleOptions[v] ?? _testScheduleOptions[v] ?? '未设置（按条目间隔）';
 
   Widget _scheduleRow(BuildContext context, WidgetRef ref) {
     final async = ref.watch(detailRateLimitProvider);
@@ -381,8 +395,7 @@ class SettingsPage extends ConsumerWidget {
       title: const Text('定时抓取节奏', style: TextStyle(fontSize: 13)),
       subtitle: Text(
         async.maybeWhen(
-          data: (st) =>
-              '当前：${_scheduleOptions[st.watchSchedule] ?? '按条目间隔（默认）'}',
+          data: (st) => '当前：${_scheduleLabel(st.watchSchedule)}',
           orElse: () => async.isLoading ? '读取中…' : '引擎未就绪',
         ),
         style: const TextStyle(fontSize: 11, height: 1.4),
@@ -402,6 +415,56 @@ class SettingsPage extends ConsumerWidget {
                       child: Column(
                         children: [
                           for (final e in _scheduleOptions.entries)
+                            RadioListTile<String>(
+                              value: e.key,
+                              title: Text(e.value,
+                                  style: const TextStyle(fontSize: 13)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+              if (picked == null || picked == current) return;
+              final h = await ref.read(bootProvider.future);
+              await h.api.setWatchSchedule(picked);
+              ref.invalidate(detailRateLimitProvider);
+            }
+          : null,
+    );
+  }
+
+  /// 测试节奏档（开发者区，仅 debug 构建可见）：30s/1min。与主列表
+  /// _scheduleRow 共用 watch_schedule 设置；release 构建整个分区隐藏。
+  Widget _testScheduleRow(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(detailRateLimitProvider);
+    final current =
+        async.maybeWhen(data: (st) => st.watchSchedule, orElse: () => '');
+    final isTest = _testScheduleOptions.containsKey(current);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      title: const Text('测试节奏档', style: TextStyle(fontSize: 13)),
+      subtitle: Text(
+        isTest
+            ? '当前：${_testScheduleOptions[current]}'
+            : '未启用——启用后覆盖主列表节奏',
+        style: const TextStyle(fontSize: 11, height: 1.4),
+      ),
+      trailing: isTest ? const Icon(Icons.bug_report_outlined, size: 18) : null,
+      onTap: async is AsyncData<EngineSettings>
+          ? () async {
+              final picked = await showDialog<String>(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  title: const Text('测试节奏档', style: TextStyle(fontSize: 16)),
+                  children: [
+                    RadioGroup<String>(
+                      groupValue: isTest ? current : null,
+                      onChanged: (v) => Navigator.pop(context, v),
+                      child: Column(
+                        children: [
+                          for (final e in _testScheduleOptions.entries)
                             RadioListTile<String>(
                               value: e.key,
                               title: Text(e.value,
