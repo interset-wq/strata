@@ -1,6 +1,6 @@
 # 书层 Strata
 
-![](https://img.shields.io/badge/release-v1.0.1-blue) ![](https://img.shields.io/badge/data-248%2C338%20novels-green)
+![](https://img.shields.io/badge/release-v1.0.2-blue) ![](https://img.shields.io/badge/data-248%2C338%20novels-green)
 
 基于 SF 轻小说（菠萝包轻小说）二十年书目数据的**离线优先找书 app**：
 一个 APK 内置完整历史书目库，内嵌 Go 引擎本地查询，
