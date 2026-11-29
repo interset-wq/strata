@@ -3,13 +3,8 @@
 ![](https://img.shields.io/badge/release-v1.0.1-blue) ![](https://img.shields.io/badge/data-248%2C338%20novels-green)
 
 基于 SF 轻小说（菠萝包轻小说）二十年书目数据的**离线优先找书 app**：
-一个 APK 内置完整历史书目库（248,338 本），内嵌 Go 引擎本地查询，
+一个 APK 内置完整历史书目库，内嵌 Go 引擎本地查询，
 在线能力（官方清单、详情刷新、作者追踪）按需补充——没有服务端，没有账号。
-
-**核心判断**：官方榜单回答「现在什么火」，本项目回答「过去十年结构如何变化」。
-一本 2015 年完结的作品不再给站方带来收入，因此不会进入任何当期榜；
-但它的成绩作为书目事实并不随时间衰减。这个错位是产品的出发点，
-也是全部数据工作的唯一红线。
 
 ---
 
@@ -105,16 +100,18 @@ for f in generators/report_*.py; do uv run python "$f"; done   # 全部报告
 | [`analysis/README.md`](./analysis/README.md) | 数据管线、报告清单、口径约束 |
 | [`analysis/reports/`](./analysis/reports/) | 22 份报告正文与图表 |
 
-`temp/` 下是参考项目的本地镜像（[sfacg_tools](https://github.com/light-nook-labs/sfacg_tools)、
-[novly](https://github.com/light-nook-labs/novly)、[go-music-dl](https://github.com/guohuiyuan/go-music-dl)），
-不进版本库；`archive/`（早期实测档案）已删除，其未失效结论已并入各当前文档。
-
 ---
 
 ## 数据来源与致谢
 
+以下是参考项目：
+
+- [sfacg_tools](https://github.com/light-nook-labs/sfacg_tools) 搜索API
+- [novly](https://github.com/light-nook-labs/novly) 灵感来源
+- [go-music-dl](https://github.com/guohuiyuan/go-music-dl) 参考Go引擎实现和全局限速器
+
 数据来自 SF 轻小说（菠萝包轻小说）的公开页面与 API，仅用于个人研究与书目分析，
-不含任何正文内容。上游原始快照与凭据均不入库。
+不含任何正文内容。
 
 ## 许可
 

@@ -40,6 +40,37 @@ class _FakeCalendarApi extends StrataApi {
   });
 
   @override
+  Future<PreorderResponse> preorder({required String date}) async =>
+      PreorderResponse.fromJson({
+        'date': date,
+        'items': [
+          {
+            'nid': 1,
+            'title': '预约书',
+            'intro': '<br>简介',
+            'cover': '',
+            'in_seed': false, // 库外项：不应再出现「库外作品」chip
+          },
+        ],
+      });
+
+  @override
+  Future<VipPushResponse> vipPush({required String date}) async =>
+      VipPushResponse.fromJson({
+        'date': date,
+        'items': [
+          {
+            'nid': 2,
+            'title': '专题书',
+            'cover': '',
+            'genre': '都市',
+            'tags': ['轻小说'],
+            'in_seed': false,
+          },
+        ],
+      });
+
+  @override
   Future<CalendarResponse> calendar({
     required String granularity,
     required String anchor,
@@ -75,11 +106,8 @@ Future<void> _pumpCalendar(WidgetTester tester, _FakeCalendarApi api) async {
     ProviderScope(
       overrides: [
         bootProvider.overrideWith(
-          (ref) async => EngineHandle(
-            api: api,
-            seedVersion: 'test',
-            bookCount: 3,
-          ),
+          (ref) async =>
+              EngineHandle(api: api, seedVersion: 'test', bookCount: 3),
         ),
       ],
       child: const MaterialApp(home: CalendarPage()),
@@ -90,9 +118,7 @@ Future<void> _pumpCalendar(WidgetTester tester, _FakeCalendarApi api) async {
 
 void main() {
   group('日历页最小补丁', () {
-    testWidgets('落点 = bounds 最新月；可越过 bounds 继续翻页；原版结构保留', (
-      tester,
-    ) async {
+    testWidgets('落点 = bounds 最新月；可越过 bounds 继续翻页；原版结构保留', (tester) async {
       // 2026-10：各日内置 3 本；15 日 = 幽灵日（内置 0 / 估计 40）。
       final cells = [
         for (var d = 1; d <= 31; d++)
@@ -150,10 +176,7 @@ void main() {
       await tester.tap(find.text('~40'));
       await tester.pumpAndSettle();
       expect(find.text('10月15日（周四）'), findsOneWidget);
-      expect(
-        find.text('内置库当日无可点击作品（全平台估计 ~40 本）'),
-        findsOneWidget,
-      );
+      expect(find.text('内置库当日无可点击作品（全平台估计 ~40 本）'), findsOneWidget);
       // 回月视图 = 点回「月」段（原版交互）
       await tester.tap(find.text('月'));
       await tester.pumpAndSettle();
@@ -203,10 +226,7 @@ void main() {
       // 6 个 d≡3 (mod 5) 的格子同为 ~11，取第一个
       await tester.tap(find.text('~11').first);
       await tester.pumpAndSettle();
-      expect(
-        find.text('内置库当日无可点击作品（全平台估计 ~11 本）'),
-        findsOneWidget,
-      );
+      expect(find.text('内置库当日无可点击作品（全平台估计 ~11 本）'), findsOneWidget);
     });
 
     testWidgets('不完整月不做全平台估计：只显示内置数，并注明估计上界', (tester) async {
@@ -249,7 +269,9 @@ void main() {
       expect(
         find.byWidgetPredicate(
           (w) =>
-              w is Text && w.data != null && RegExp(r'^~\d+$').hasMatch(w.data!),
+              w is Text &&
+              w.data != null &&
+              RegExp(r'^~\d+$').hasMatch(w.data!),
         ),
         findsNothing,
       );
@@ -262,10 +284,7 @@ void main() {
       await tester.tap(find.text('41'));
       await tester.pumpAndSettle();
       expect(find.text('10月6日（周二）'), findsOneWidget);
-      expect(
-        find.text('— 内置库 41 本，按收藏排序 —'),
-        findsOneWidget,
-      );
+      expect(find.text('— 内置库 41 本，按收藏排序 —'), findsOneWidget);
 
       // ◀ 逐日退回 10/1：引擎仍给 ~11，但 App 层压掉 → 说明「数据不完整」，
       // 不能回落成「当日没有估计发书作品」（那会被读成当天真的没人发书）
@@ -274,11 +293,32 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('10月1日（周四）'), findsOneWidget);
-      expect(
-        find.text('内置库当日无作品；该日数据不完整，全平台估计只到 2026年9月'),
-        findsOneWidget,
-      );
+      expect(find.text('内置库当日无作品；该日数据不完整，全平台估计只到 2026年9月'), findsOneWidget);
       expect(find.textContaining('全平台估计 ~11 本'), findsNothing);
+    });
+
+    testWidgets('VIP 时间下方按预约/专题分 tab；库外书不再显示 chip', (tester) async {
+      await _pumpCalendar(
+        tester,
+        _FakeCalendarApi(first: '2008-01-01', last: '2026-10-31'),
+      );
+      // 预约/专题两条 tab 只在 VIP 粒度下出现，位于日期导航下方。
+      expect(find.text('预约'), findsNothing);
+      expect(find.text('专题'), findsNothing);
+      await tester.tap(find.text('VIP'));
+      await tester.pumpAndSettle();
+      expect(find.text('预约'), findsOneWidget);
+      expect(find.text('专题'), findsOneWidget);
+      // 默认预约线：只显示编辑精选，不显示专题，也不给库外书打 chip。
+      expect(find.text('签约升 VIP 预告'), findsOneWidget);
+      expect(find.text('新书上架专题'), findsNothing);
+      expect(find.text('库外作品'), findsNothing);
+
+      await tester.tap(find.text('专题'));
+      await tester.pumpAndSettle();
+      expect(find.text('新书上架专题'), findsOneWidget);
+      expect(find.text('签约升 VIP 预告'), findsNothing);
+      expect(find.text('库外作品'), findsNothing);
     });
   });
 }

@@ -852,7 +852,7 @@ func TestWriteAppPersistsEveryField(t *testing.T) {
 		IsSensitive: true, AllowDown: false,
 		NovelCover: "https://example.test/app.jpg", BgBanner: "https://example.test/bg.jpg",
 	}
-	if err := s.writeApp(context.Background(), 1001, app, 1800000001); err != nil {
+	if err := s.writeApp(context.Background(), 1001, app, 1800000001, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -895,7 +895,7 @@ func TestAutoCollectedSnapshotTime(t *testing.T) {
 		AddTime: "2024-01-01T00:00:00", LastUpdateTime: "2026-11-20T10:00:00",
 		MarkCount: 12, ViewTimes: 340, CharCount: 5000, IsFinish: false,
 	}
-	if err := s.writeApp(context.Background(), nid, app, 1800000002); err != nil {
+	if err := s.writeApp(context.Background(), nid, app, 1800000002, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	body := getJSON(t, srv.URL+"/strata/books/990001", http.StatusOK)

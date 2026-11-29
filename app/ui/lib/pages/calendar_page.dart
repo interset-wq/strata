@@ -31,13 +31,20 @@ class CalendarPage extends ConsumerStatefulWidget {
   ConsumerState<CalendarPage> createState() => _CalendarPageState();
 }
 
-class _CalendarPageState extends ConsumerState<CalendarPage> {
+class _CalendarPageState extends ConsumerState<CalendarPage>
+    with SingleTickerProviderStateMixin {
   static const _weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 
   static const _pickerMinYear = 2000;
   static const _pickerMaxYear = 2100;
 
   String _granularity = 'month'; // month|week|day
+  String _vipTab = 'preorder'; // preorder|vippush（VIP 期次下的一条数据线）
+  late final TabController _vipTabController = TabController(
+    length: 2,
+    vsync: this,
+    initialIndex: 0,
+  );
   late DateTime _focus = DateTime(2025, 1, 1); // 用户当前聚焦日（统一锚点）
 
   // 日历 bounds（聚合层返回的日期范围）只用于首次落点和估计口径，
@@ -187,6 +194,13 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   @override
   void initState() {
     super.initState();
+    _vipTabController.addListener(() {
+      if (!_vipTabController.indexIsChanging && mounted) {
+        setState(
+          () => _vipTab = _vipTabController.index == 0 ? 'preorder' : 'vippush',
+        );
+      }
+    });
     _dayScroll.addListener(() {
       final show = _dayScroll.offset > 500;
       if (show != _showTop) setState(() => _showTop = show);
@@ -195,6 +209,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
 
   @override
   void dispose() {
+    _vipTabController.dispose();
     _dayScroll.dispose();
     super.dispose();
   }
@@ -340,6 +355,21 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                 ],
               ),
             ),
+            // VIP 期次下再分两条官方数据线：预约（编辑精选）/专题（上架书单）。
+            // 放在日期导航正下方，与月/周/VIP 粒度段分离。
+            if (isVip)
+              TabBar(
+                controller: _vipTabController,
+                tabs: const [
+                  Tab(text: '预约'),
+                  Tab(text: '专题'),
+                ],
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                unselectedLabelStyle: const TextStyle(fontSize: 13),
+              ),
             // 内容区
             Expanded(
               child: isVip
@@ -687,16 +717,17 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   Widget _buildVip(ColorScheme scheme) {
     final sat = _saturdayOf(_focus);
     final key = '${sat.year}${_pad(sat.month)}${_pad(sat.day)}';
-    final preorder = ref.watch(preorderProvider(key));
-    final vippush = ref.watch(vipPushProvider(key));
-
-    final rows = <Widget>[
-      _vipSectionHead('签约升 VIP 预告', '官方编辑精选 · 预定升 VIP 周', scheme),
-      ..._preorderRows(preorder, scheme, key),
-      _vipSectionHead('新书上架专题', '官方 vipPush 书单 · 同一期', scheme),
-      ..._vippushRows(vippush, scheme, key),
-      _vipFooter(key, scheme),
-    ];
+    final rows = <Widget>[];
+    if (_vipTab == 'preorder') {
+      final preorder = ref.watch(preorderProvider(key));
+      rows.add(_vipSectionHead('签约升 VIP 预告', '官方编辑精选 · 预定升 VIP 周', scheme));
+      rows.addAll(_preorderRows(preorder, scheme, key));
+    } else {
+      final vippush = ref.watch(vipPushProvider(key));
+      rows.add(_vipSectionHead('新书上架专题', '官方 vipPush 书单 · 同一期', scheme));
+      rows.addAll(_vippushRows(vippush, scheme, key));
+    }
+    rows.add(_vipFooter(key, scheme));
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       itemCount: rows.length,
@@ -765,7 +796,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         ),
       ],
       error: (e, _) => [
-        _vipError(scheme, '预告加载失败：$e', () => ref.invalidate(preorderProvider(key))),
+        _vipError(
+          scheme,
+          '预告加载失败：$e',
+          () => ref.invalidate(preorderProvider(key)),
+        ),
       ],
       data: (resp) => resp.items.isEmpty
           ? [_vipEmpty(scheme, '该周没有签约升 VIP 预告')]
@@ -798,7 +833,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         ),
       ],
       error: (e, _) => [
-        _vipError(scheme, '专题加载失败：$e', () => ref.invalidate(vipPushProvider(key))),
+        _vipError(
+          scheme,
+          '专题加载失败：$e',
+          () => ref.invalidate(vipPushProvider(key)),
+        ),
       ],
       data: (resp) => resp.items.isEmpty
           ? [_vipEmpty(scheme, '该周没有上架专题（页面为空或未发布）')]
@@ -819,13 +858,13 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   }
 
   Widget _vipEmpty(ColorScheme scheme, String msg) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(
-          msg,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Text(
+      msg,
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+    ),
+  );
 
   Widget _vipError(ColorScheme scheme, String msg, VoidCallback onRetry) =>
       Padding(
@@ -843,6 +882,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
       );
 
   Widget _vipFooter(String key, ColorScheme scheme) {
+    final isPreorder = _vipTab == 'preorder';
+    final url = isPreorder
+        ? 'https://pages.sfacg.com/h5/general/preorder-$key.html?type=android'
+        : 'https://pages.sfacg.com/h5/general/vipPush$key.html?type=android';
+    final label = isPreorder ? '打开官方预告页' : '打开官方上架专题页';
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -853,24 +897,10 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
             style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
           ),
           TextButton.icon(
-            onPressed: () => launchUrl(
-              Uri.parse(
-                'https://pages.sfacg.com/h5/general/preorder-$key.html?type=android',
-              ),
-              mode: LaunchMode.externalApplication,
-            ),
+            onPressed: () =>
+                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
             icon: const Icon(Icons.open_in_new, size: 14),
-            label: const Text('打开官方预告页', style: TextStyle(fontSize: 11)),
-          ),
-          TextButton.icon(
-            onPressed: () => launchUrl(
-              Uri.parse(
-                'https://pages.sfacg.com/h5/general/vipPush$key.html?type=android',
-              ),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const Icon(Icons.open_in_new, size: 14),
-            label: const Text('打开官方上架专题页', style: TextStyle(fontSize: 11)),
+            label: Text(label, style: const TextStyle(fontSize: 11)),
           ),
         ],
       ),
@@ -926,9 +956,9 @@ class _CalendarBookRow extends StatelessWidget {
 }
 
 /// VIP 签约升卡（docs/14 §1.5）：第一行经典榜单行（BookRowTile，主编
-/// 推荐徽标走 trailing、库外提示走 extraTags），第二行完整 intro 容器
-/// （官方 <br> 转换行，不截断）；库外书点击先 rank-seed 预写收录再进
-/// 详情页（详情页 words==null 自动 refresh 补全）。
+/// 推荐徽标走 trailing），第二行完整 intro 容器（官方 <br> 转换行，不截断）；
+/// 库外书点击先 rank-seed 预写收录再进详情页（详情页 words==null 自动
+/// refresh 补全），不再单独用 chip 标注库外。
 class _PreorderRow extends StatelessWidget {
   final PreorderItem item;
   final VoidCallback onOpen;
@@ -960,7 +990,6 @@ class _PreorderRow extends StatelessWidget {
             'tags': item.tags,
           }),
           trailing: item.isMainPush ? const _VipBadge() : null,
-          extraTags: item.inSeed ? const [] : const ['库外作品'],
           onTap: onOpen,
         ),
         if (intro.isNotEmpty)
@@ -989,7 +1018,7 @@ class _PreorderRow extends StatelessWidget {
 }
 
 /// VIP 上架专题行（vipPush H5）：上游无作者/intro，用题材 + 标签作副标题；
-/// 库外书走 extraTags 提示，点击同预告层 rank-seed 预写收录。
+/// 库外书点击同预告层 rank-seed 预写收录，不单独用 chip 标注。
 class _VipPushRow extends StatelessWidget {
   final VipPushItem item;
   final VoidCallback onOpen;
@@ -999,10 +1028,7 @@ class _VipPushRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final tags = <String>[
-      if (item.genre.isNotEmpty) item.genre,
-      ...item.tags,
-    ];
+    final tags = <String>[if (item.genre.isNotEmpty) item.genre, ...item.tags];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1016,7 +1042,6 @@ class _VipPushRow extends StatelessWidget {
             'cover_url': item.cover,
             'tags': tags,
           }),
-          extraTags: item.inSeed ? const [] : const ['库外作品'],
           onTap: onOpen,
         ),
         if (tags.isNotEmpty)
